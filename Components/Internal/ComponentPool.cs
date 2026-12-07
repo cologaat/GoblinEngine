@@ -3,21 +3,22 @@ using System;
 
 /*
 /// Component pools handle the distribution of a component type to entities.
-/// They should be used in combination with an ECSManager 
+/// Used by ComponentManager.
 */
 
 public class ComponentPool<S> : IComponentPool where S : struct, IComponent
 {
-    static int MAX_ENTITIES = 10000;
+    private int MAX_ENTITIES = 10000;
     private S emergencyDefault = default(S);
-
-    public int count { get; private set; } = 0;
+    public bool Sortable { get; set; } = false;
+    public int Count { get; private set; } = 0;
     private S[] _dense;
     private int[] _sparse;
     private int[] _reverse;
 
     public ComponentPool(int capacity = 0 )
     {
+        if (capacity > MAX_ENTITIES) { Debug.LogWarning($"ComponentPool<{typeof(S).Name}>: Capacity of {capacity} exceeds MAX_ENTITIES of {MAX_ENTITIES}."); capacity = MAX_ENTITIES; }
         if (capacity == 0) { capacity = MAX_ENTITIES; }
         
         _dense = new S[capacity];
@@ -33,7 +34,7 @@ public class ComponentPool<S> : IComponentPool where S : struct, IComponent
      */
     public Span<S> GetComponents()
     {
-        return new Span<S>(_dense, 0, count);
+        return new Span<S>(_dense, 0, Count);
     }
     /*
     *  Get a span of all entities that have a component in the pool.
@@ -41,7 +42,7 @@ public class ComponentPool<S> : IComponentPool where S : struct, IComponent
     */
     public ReadOnlySpan<int> GetEntities()
     {
-        return new ReadOnlySpan<int>(_reverse, 0, count);
+        return new ReadOnlySpan<int>(_reverse, 0, Count);
     }
 
     /*
@@ -83,6 +84,20 @@ public class ComponentPool<S> : IComponentPool where S : struct, IComponent
     }
 
     /*
+     *  Sort by entity ID for more efficient iteration. Only works if the pool is marked as sortable
+     */
+    public void Sort()
+    {
+        if (!Sortable) { Debug.LogWarningFormat("ComponentPool<{0}>: Sort attempted on a pool that is not marked as sortable. Set sortable = true to enable sorting.", typeof(S).Name); return; }
+        Array.Sort(_reverse, _dense, 0, Count);
+        for (int i = 0; i < Count; i++)
+        {
+            int eID = _reverse[i];
+            _sparse[eID] = i;
+        }
+    }
+
+    /*
      *  Check if an entity has a component of this type.
      */
     public bool Has(int eID)
@@ -104,10 +119,10 @@ public class ComponentPool<S> : IComponentPool where S : struct, IComponent
             return;
         }
 
-        int dID = count;
+        int dID = Count;
         _dense[dID] = component;
         SetID(eID, dID);
-        count++;
+        Count++;
     }
 
     /*
@@ -123,8 +138,8 @@ public class ComponentPool<S> : IComponentPool where S : struct, IComponent
             return;
         }
 
-        count--;
-        int last = count;
+        Count--;
+        int last = Count;
         int dID = _sparse[eID];
         SwapPopDense(last, dID);
     }
@@ -157,8 +172,13 @@ public class ComponentPool<S> : IComponentPool where S : struct, IComponent
     }
 
     /*
-     * Private helpers for readability
+     * 
+     * 
+     * Private helpers
+     * 
+     * 
      */
+
     private bool SparseHas(int eID, out int denseID)
     {
         denseID = _sparse[eID];
@@ -221,5 +241,7 @@ public class ComponentPool<S> : IComponentPool where S : struct, IComponent
 /// Wrapper that can be used to make dictionaries of different-typed component pools.
 public interface IComponentPool
 {
-    void Remove(int eID);
+    void TryRemove(int eID);
+    bool Sortable { get; set; }
+    void Sort();
 }
